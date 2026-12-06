@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Akonit</title>
+<!-- RFC-0022. Список зеркал и имя лаунчера подставляет site-mirror/rotate (не править руками). -->
+<meta name="akm-mirrors" content="">
+<meta name="akm-launcher" content="ghp">
+<style>
+html,body{margin:0;height:100%;background:#0b0d10;color:#9aa3ad;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;box-sizing:border-box;text-align:center}
+.ring{width:48px;height:48px;border-radius:50%;border:3px solid #1f262e;border-top-color:#4fa3ff;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+#fail{display:none}
+#fail a{color:#4fa3ff}
+</style>
+</head>
+<body>
+<main>
+  <div class="ring" id="ring"></div>
+  <div id="wait">Открываем Akonit</div>
+  <div id="fail">Сайт сейчас не открывается.<br>Ссылка на кабинет — в боте <a href="https://t.me/akonit_tech_bot">@akonit_tech_bot</a></div>
+</main>
+<script>
+/* Лаунчер зеркал akonit (RFC-0022).
+ * 1. Параллельно проверяет все зеркала (3 с), первое ответившее — победитель.
+ * 2. Шлёт победителю маяк: кто ответил и за сколько (без IP — это делает origin, IP он не пишет).
+ * 3. Переходит на зеркало, сохраняя путь из фрагмента #p=/путь. Фрагмент не уходит на сервер,
+ *    поэтому токены входа не оседают в журналах хранилища.
+ * Последнее живое зеркало помнится в localStorage — только имя, и только как подсказка порядка. */
+(function () {
+  var TIMEOUT = 3000, SETTLE = 1000;
+  function meta(n) { var m = document.querySelector('meta[name="' + n + '"]'); return m ? m.getAttribute('content') : ''; }
+  var hostRe = /^[a-z0-9][a-z0-9-]{0,62}\.(a\.run\.app|netlify\.app|deno\.dev)$/;
+  var mirrors = meta('akm-mirrors').split(',').map(function (s) { return s.trim().toLowerCase(); })
+    .filter(function (h) { return hostRe.test(h); });
+  var launcher = meta('akm-launcher') || 'other';
+
+  var path = '/';
+  var m = /(?:^#|&)p=([^&]*)/.exec(location.hash || '');
+  if (m) {
+    try { var p = decodeURIComponent(m[1]); if (p.charAt(0) === '/' && p.charAt(1) !== '/' && p.indexOf('\\') < 0) path = p; } catch (e) {}
+  }
+
+  function fail() {
+    document.getElementById('ring').style.display = 'none';
+    document.getElementById('wait').style.display = 'none';
+    document.getElementById('fail').style.display = 'block';
+  }
+  if (!mirrors.length || !window.fetch) { fail(); return; }
+
+  var last = '';
+  try { last = localStorage.getItem('akm') || ''; } catch (e) {}
+  if (mirrors.indexOf(last) > 0) { mirrors.splice(mirrors.indexOf(last), 1); mirrors.unshift(last); }
+
+  var results = {}, winner = '', done = 0, t0 = Date.now(), finished = false;
+
+  function ping(h) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); settle(h, -1); }, TIMEOUT);
+    fetch('https://' + h + '/_m/ping?t=' + t0, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+      .then(function () { clearTimeout(timer); settle(h, Date.now() - t0); },
+            function () { clearTimeout(timer); settle(h, -1); });
+  }
+
+  function settle(h, ms) {
+    if (h in results) return;
+    results[h] = ms; done++;
+    if (ms >= 0 && !winner) { winner = h; setTimeout(go, SETTLE); }
+    if (done === mirrors.length) { if (winner) go(); else { fail(); } }
+  }
+
+  function go() {
+    if (finished || !winner) return;
+    finished = true;
+    // Только завершившиеся проверки: «ещё не ответило» не равно «мёртвое».
+    var r = {};
+    for (var k in results) if (Object.prototype.hasOwnProperty.call(results, k)) r[k] = results[k];
+    try { localStorage.setItem('akm', winner); } catch (e) {}
+    var body = JSON.stringify({ l: launcher, c: winner, r: r });
+    try {
+      fetch('https://' + winner + '/_m/beacon', { method: 'POST', mode: 'no-cors', keepalive: true, credentials: 'omit',
+        headers: { 'Content-Type': 'text/plain' }, body: body }).catch(function () {});
+    } catch (e) {}
+    location.replace('https://' + winner + path);
+  }
+
+  for (var i = 0; i < mirrors.length; i++) ping(mirrors[i]);
+})();
+</script>
+</body>
+</html>
