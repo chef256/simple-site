@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Проверка связи</title>
+<style>
+body{margin:0;background:#0b0d10;color:#e8eefc;font:16px/1.4 system-ui,-apple-system,sans-serif;padding:18px}
+h1{font-size:20px;margin:0 0 6px}p{color:#9aa3ad;margin:0 0 16px;font-size:14px}
+.r{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #1f262e}
+.n{font-weight:600}.s{color:#9aa3ad;font-size:13px}.v{text-align:right;white-space:nowrap}
+.ok{color:#35d07f}.bad{color:#ff6b63}.wait{color:#ffb445}
+</style></head><body>
+<h1>Проверка связи</h1>
+<p>Каждая строка качает 200 КБ. Подождите 30 секунд и пришлите снимок экрана.</p>
+<div id="t"></div>
+<p id="done" style="margin-top:16px"></p>
+<script>
+var KB=200, T=25000, nc=Date.now();
+var L=[
+ ["GitHub Pages","https://chef256.github.io/simple-site/blob.bin?"+nc],
+ ["Зеркало 1 (Netlify)","https://m-96553375.netlify.app/_m/blob?kb="+KB+"&"+nc],
+ ["Зеркало 2 (Netlify)","https://m-c24a2da5.netlify.app/_m/blob?kb="+KB+"&"+nc],
+ ["Зеркало 3 (Netlify)","https://m-2a0d0658.netlify.app/_m/blob?kb="+KB+"&"+nc],
+ ["jsDelivr","https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js?"+nc],
+ ["unpkg","https://unpkg.com/three@0.160.0/build/three.module.min.js?"+nc]
+];
+var box=document.getElementById("t"), left=L.length;
+L.forEach(function(x){
+  var row=document.createElement("div"); row.className="r";
+  row.innerHTML='<div><div class="n"></div><div class="s"></div></div><div class="v wait">…</div>';
+  row.querySelector(".n").textContent=x[0]; row.querySelector(".s").textContent=new URL(x[1]).host;
+  box.appendChild(row);
+  var v=row.querySelector(".v"), got=0, t0=performance.now(), fin=false;
+  function end(cls,txt){ if(fin) return; fin=true; v.className="v "+cls; v.textContent=txt; if(--left===0) document.getElementById("done").textContent="Готово."; }
+  var ctl=window.AbortController?new AbortController():null;
+  var timer=setTimeout(function(){ if(ctl) ctl.abort(); end(got>0?"bad":"bad", got>0?("встало на "+Math.round(got/1024)+" КБ"):"нет ответа"); }, T);
+  fetch(x[1],{cache:"no-store",credentials:"omit",signal:ctl?ctl.signal:undefined}).then(function(res){
+    if(!res.body||!res.body.getReader){ return res.arrayBuffer().then(function(b){ got=b.byteLength; }); }
+    var rd=res.body.getReader();
+    function pump(){ return rd.read().then(function(c){
+      if(c.done) return;
+      got+=c.value.length; v.textContent=Math.round(got/1024)+" КБ";
+      if(got>=KB*1024){ rd.cancel(); return; }
+      return pump(); }); }
+    return pump();
+  }).then(function(){ clearTimeout(timer); var s=((performance.now()-t0)/1000).toFixed(1);
+    end("ok", Math.round(Math.min(got,KB*1024)/1024)+" КБ за "+s+" с");
+  }, function(e){ clearTimeout(timer); end("bad", got>0?("встало на "+Math.round(got/1024)+" КБ"):"ошибка"); });
+});
+</script>
+</body></html>
